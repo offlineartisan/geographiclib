@@ -1,0 +1,44 @@
+-- GeographicLib `Math::norm` and `hypot` binary64 specifications.
+-- Reuses `@rattle_dsp_proofs//dsp_core` and `@rattle_dsp_proofs//math_f64` with zero duplication.
+
+pub from Rattle.dsp_core.specs.Hypot use hypot_core_fma64
+pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64, zero64
+pub from Rattle.math_f64.specs use f64_pos_inf, hypot64_spec
+from RattleIeee.Arithmetic use add, div, mul, sqrt
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use le
+from RattleIeee.Float use Float, binary64, with_sign
+from std.Bool use Bool, cond, false, ◌&&◌, ◌||◌
+
+-- Normal-range thresholds for binary64 `sqrt(x*x + y*y)` fast path:
+--   lo = 2^-480 (0x21f0000000000000): guarantees any contributing min has min^2 >= 2^-1014 > 2^-1022
+--   hi = 2^500  (0x5f30000000000000): guarantees x^2 + y^2 <= 2^1001 < 2^1024 (no overflow)
+abbrev pub f64_norm_lo : Float
+f64_norm_lo = of_bits binary64 0x21f0000000000000
+
+abbrev pub f64_norm_hi : Float
+f64_norm_hi = of_bits binary64 0x5f30000000000000
+
+abbrev pub norm_fast_pred : Float → Float → Bool
+norm_fast_pred x y =
+    let ax = with_sign false x in
+    let ay = with_sign false y in
+    (le ax f64_norm_hi && le ay f64_norm_hi) && (le f64_norm_lo ax || le f64_norm_lo ay)
+
+abbrev pub norm_fast_h64 : Float → Float → Float
+norm_fast_h64 x y =
+    cond (norm_fast_pred x y)
+        (sqrt binary64 (add binary64 (mul binary64 x x) (mul binary64 y y)))
+        (hypot64_spec x y)
+
+abbrev pub norm_x64 : Float → Float → Float
+norm_x64 x y = div binary64 x (hypot64_spec x y)
+
+abbrev pub norm_y64 : Float → Float → Float
+norm_y64 x y = div binary64 y (hypot64_spec x y)
+
+abbrev pub norm_fast_x64 : Float → Float → Float
+norm_fast_x64 x y = div binary64 x (norm_fast_h64 x y)
+
+abbrev pub norm_fast_y64 : Float → Float → Float
+norm_fast_y64 x y = div binary64 y (norm_fast_h64 x y)

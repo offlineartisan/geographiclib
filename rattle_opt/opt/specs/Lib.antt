@@ -1,0 +1,7 @@
+-- Re-exports `geographiclib_base` and `dsp_core` specifications with zero duplication.
+
+pub from Rattle.dsp_core.specs.Hypot use hypot_core_fma64
+pub from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64, zero64
+pub from Rattle.geographiclib_base.specs use
+    f64_norm_hi, f64_norm_lo, f64_pos_inf, hypot64_spec,
+    norm_fast_h64, norm_fast_pred, norm_fast_x64, norm_fast_y64, norm_x64, norm_y64

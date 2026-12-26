@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.geographiclib_base.crate.given use norm2_batch_base-given, norm2_fast_batch_base-given
+from Rattle.geographiclib_base.specs use clane_f64, lane_f64, norm_fast_x64, norm_fast_y64, norm_x64, norm_y64
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub norm2_batch_base {𝓁} : norm2_batch_base-given {𝓁, _}
+norm2_batch_base = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_x.old k ≡ norm_x64 (lane_f64 now.x.now k) (lane_f64 now.y.now k))
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_y.old k ≡ norm_y64 (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  scal-measure = λ now. now.n - now.i;
+}
+
+abbrev pub norm2_fast_batch_base {𝓁} : norm2_fast_batch_base-given {𝓁, _}
+norm2_fast_batch_base = record {
+  scal = λ now.
+      (now.i ≤ now.n)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_x.old k ≡ norm_fast_x64 (lane_f64 now.x.now k) (lane_f64 now.y.now k))
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_y.old k ≡ norm_fast_y64 (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  scal-measure = λ now. now.n - now.i;
+}

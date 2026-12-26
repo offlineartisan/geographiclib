@@ -1,0 +1,117 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for formally proved (`#![total]`, `proved = True`, 0 axioms)
+//! GeographicLib `Math::norm` and `hypot` kernels (`geographiclib_base` & `geographiclib_opt`).
+
+// ============================================================================
+// Baseline (`geographiclib_base`) C ABI exports
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn geographiclib_rattle_hypot_batch_base(
+    x: &[f64],
+    y: &[f64],
+    out: &mut [f64],
+)
+    requires { (length x.now ≡ length out.old) × (length y.now ≡ length out.old) }
+    ensures { length out.new ≡ length out.old }
+{
+    geographiclib_base::hypot_batch_base(x, y, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn geographiclib_rattle_norm2_batch_base(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+)
+    requires {
+        (length x.now ≡ length out_x.old)
+        × (length y.now ≡ length out_x.old)
+        × (length out_y.old ≡ length out_x.old)
+    }
+    ensures {
+        (length out_x.new ≡ length out_x.old)
+        × (length out_y.new ≡ length out_y.old)
+    }
+{
+    geographiclib_base::norm2_batch_base(x, y, out_x, out_y);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn geographiclib_rattle_norm2_fast_batch_base(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+)
+    requires {
+        (length x.now ≡ length out_x.old)
+        × (length y.now ≡ length out_x.old)
+        × (length out_y.old ≡ length out_x.old)
+    }
+    ensures {
+        (length out_x.new ≡ length out_x.old)
+        × (length out_y.new ≡ length out_y.old)
+    }
+{
+    geographiclib_base::norm2_fast_batch_base(x, y, out_x, out_y);
+}
+
+// ============================================================================
+// Optimized AVX2+FMA (`geographiclib_opt`) C ABI exports
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn geographiclib_rattle_hypot_batch_opt(
+    x: &[f64],
+    y: &[f64],
+    out: &mut [f64],
+)
+    requires { (length x.now ≡ length out.old) × (length y.now ≡ length out.old) }
+    ensures { length out.new ≡ length out.old }
+{
+    geographiclib_opt::hypot_batch_opt(x, y, out);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn geographiclib_rattle_norm2_batch_opt(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+)
+    requires {
+        (length x.now ≡ length out_x.old)
+        × (length y.now ≡ length out_x.old)
+        × (length out_y.old ≡ length out_x.old)
+    }
+    ensures {
+        (length out_x.new ≡ length out_x.old)
+        × (length out_y.new ≡ length out_y.old)
+    }
+{
+    geographiclib_opt::norm2_batch_opt(x, y, out_x, out_y);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn geographiclib_rattle_norm2_fast_batch_opt(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+)
+    requires {
+        (length x.now ≡ length out_x.old)
+        × (length y.now ≡ length out_x.old)
+        × (length out_y.old ≡ length out_x.old)
+    }
+    ensures {
+        (length out_x.new ≡ length out_x.old)
+        × (length out_y.new ≡ length out_y.old)
+    }
+{
+    geographiclib_opt::norm2_fast_batch_opt(x, y, out_x, out_y);
+}

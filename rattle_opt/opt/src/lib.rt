@@ -1,0 +1,345 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `dsp_core` duplicates)
+//! AVX2+FMA `f64x4` optimized kernels for GeographicLib `Math::norm` and `hypot`.
+//!
+//! Reuses `@rattle_dsp_proofs//math_f64::{hypot_f64_batch_floor, hypot_core_fma_f64x4}`
+//! and `@rattle_dsp_proofs//dsp_core::{load_f64x4, store_f64x4}`.
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+
+use dsp_core::{load_f64x4, store_f64x4};
+use geographiclib_base::{norm2_fast_scalar_base, norm2_scalar_base};
+use math_f64::{hypot_core_fma_f64x4, hypot_f64_batch_floor};
+
+/// AVX2+FMA `f64x4` batch `hypot(x[i], y[i])` reusing `@rattle_dsp_proofs//math_f64`.
+/// Proved 0-ULP lane-for-lane equivalent to `geographiclib_base::hypot_batch_base`.
+pub fn hypot_batch_opt(x: &[f64], y: &[f64], out: &mut [f64])
+    requires { length x.now ≡ length out.old }
+    requires { length y.now ≡ length out.old }
+    ensures len { length out.new ≡ length out.old }
+    ensures lanes {
+        (k : ℕ) → k < length out.new →
+            specs.clane_f64 out.new k
+            ≡ specs.hypot64_spec (specs.lane_f64 x.now k) (specs.lane_f64 y.now k)
+    }
+{
+    hypot_f64_batch_floor(x, y, out);
+}
+
+// ============================================================================
+// 1. AVX2+FMA `f64x4` overflow-safe 2-vector norm (`hypot_core_fma_f64x4`)
+// ============================================================================
+
+#[cold]
+#[inline(never)]
+fn norm2_slow_at(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+    start: usize,
+    count: usize,
+)
+    requires { length x.now ≡ length out_x.old }
+    requires { length y.now ≡ length out_x.old }
+    requires { length out_y.old ≡ length out_x.old }
+    requires { start + count ≤ length out_x.old }
+    ensures len_x { length out_x.new ≡ length out_x.old }
+    ensures len_y { length out_y.new ≡ length out_y.old }
+    ensures inside_x {
+        (l : ℕ) → l < count →
+            specs.clane_f64 out_x.new (start + l)
+            ≡ specs.norm_x64 (specs.lane_f64 x.now (start + l)) (specs.lane_f64 y.now (start + l))
+    }
+    ensures inside_y {
+        (l : ℕ) → l < count →
+            specs.clane_f64 out_y.new (start + l)
+            ≡ specs.norm_y64 (specs.lane_f64 x.now (start + l)) (specs.lane_f64 y.now (start + l))
+    }
+    ensures before_x { (k : ℕ) → k < start → specs.lane_f64 out_x.new k ≡ specs.lane_f64 out_x.old k }
+    ensures before_y { (k : ℕ) → k < start → specs.lane_f64 out_y.new k ≡ specs.lane_f64 out_y.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        let (nx, ny) = norm2_scalar_base(x[start + j], y[start + j]);
+        out_x[start + j] = nx;
+        out_y[start + j] = ny;
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn norm2_block4_at(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+    idx: usize,
+)
+    requires { length x.now ≡ length out_x.old }
+    requires { length y.now ≡ length out_x.old }
+    requires { length out_y.old ≡ length out_x.old }
+    requires { idx + 4 ≤ length out_x.old }
+    ensures len_x { length out_x.new ≡ length out_x.old }
+    ensures len_y { length out_y.new ≡ length out_y.old }
+    ensures inside_x {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 out_x.new (idx + l)
+            ≡ specs.norm_x64 (specs.lane_f64 x.now (idx + l)) (specs.lane_f64 y.now (idx + l))
+    }
+    ensures inside_y {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 out_y.new (idx + l)
+            ≡ specs.norm_y64 (specs.lane_f64 x.now (idx + l)) (specs.lane_f64 y.now (idx + l))
+    }
+    ensures before_x { (k : ℕ) → k < idx → specs.lane_f64 out_x.new k ≡ specs.lane_f64 out_x.old k }
+    ensures before_y { (k : ℕ) → k < idx → specs.lane_f64 out_y.new k ≡ specs.lane_f64 out_y.old k }
+{
+    let vx = load_f64x4(x, idx);
+    let vy = load_f64x4(y, idx);
+    let ax = vx.abs();
+    let ay = vy.abs();
+    let swap = ax.simd_lt(ay);
+    let mx = swap.select(ay, ax);
+    let mn = swap.select(ax, ay);
+    let z0 = f64x4::splat(0.0_f64);
+    let inf_v = f64x4::splat(f64::INFINITY);
+    let gt0 = z0.simd_lt(mx);
+    let ltinf = mx.simd_lt(inf_v);
+    let ok = gt0 & ltinf;
+    if ok.all() {
+        let h = hypot_core_fma_f64x4(mn, mx);
+        let rx = vx / h;
+        let ry = vy / h;
+        store_f64x4(out_x, idx, rx);
+        store_f64x4(out_y, idx, ry);
+    } else {
+        norm2_slow_at(x, y, out_x, out_y, idx, 4);
+    }
+}
+
+/// AVX2+FMA `f64x4` overflow-safe 2-vector normalization (8-wide unrolled + scalar tail).
+/// Proved 0-ULP lane-for-lane equivalent to `geographiclib_base::norm2_batch_base`.
+pub fn norm2_batch_opt(x: &[f64], y: &[f64], out_x: &mut [f64], out_y: &mut [f64])
+    requires { length x.now ≡ length out_x.old }
+    requires { length y.now ≡ length out_x.old }
+    requires { length out_y.old ≡ length out_x.old }
+    ensures len_x { length out_x.new ≡ length out_x.old }
+    ensures len_y { length out_y.new ≡ length out_y.old }
+    ensures lanes_x {
+        (k : ℕ) → k < length out_x.new →
+            specs.clane_f64 out_x.new k
+            ≡ specs.norm_x64 (specs.lane_f64 x.now k) (specs.lane_f64 y.now k)
+    }
+    ensures lanes_y {
+        (k : ℕ) → k < length out_y.new →
+            specs.clane_f64 out_y.new k
+            ≡ specs.norm_y64 (specs.lane_f64 x.now k) (specs.lane_f64 y.now k)
+    }
+{
+    let n = out_x.len();
+    let mut i: usize = 0;
+    'vec8: while n - i >= 8 {
+        norm2_block4_at(x, y, out_x, out_y, i);
+        norm2_block4_at(x, y, out_x, out_y, i + 4);
+        i += 8;
+    }
+    'tail: while i < n {
+        let (nx, ny) = norm2_scalar_base(x[i], y[i]);
+        out_x[i] = nx;
+        out_y[i] = ny;
+        i += 1;
+    }
+}
+
+// ============================================================================
+// 2. AVX2 `f64x4` normal-range fast-path 2-vector norm (matches native Math::norm)
+// ============================================================================
+
+#[cold]
+#[inline(never)]
+fn norm2_fast_slow_at(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+    start: usize,
+    count: usize,
+)
+    requires { length x.now ≡ length out_x.old }
+    requires { length y.now ≡ length out_x.old }
+    requires { length out_y.old ≡ length out_x.old }
+    requires { start + count ≤ length out_x.old }
+    ensures len_x { length out_x.new ≡ length out_x.old }
+    ensures len_y { length out_y.new ≡ length out_y.old }
+    ensures inside_x {
+        (l : ℕ) → l < count →
+            specs.clane_f64 out_x.new (start + l)
+            ≡ specs.norm_fast_x64 (specs.lane_f64 x.now (start + l)) (specs.lane_f64 y.now (start + l))
+    }
+    ensures inside_y {
+        (l : ℕ) → l < count →
+            specs.clane_f64 out_y.new (start + l)
+            ≡ specs.norm_fast_y64 (specs.lane_f64 x.now (start + l)) (specs.lane_f64 y.now (start + l))
+    }
+    ensures before_x { (k : ℕ) → k < start → specs.lane_f64 out_x.new k ≡ specs.lane_f64 out_x.old k }
+    ensures before_y { (k : ℕ) → k < start → specs.lane_f64 out_y.new k ≡ specs.lane_f64 out_y.old k }
+{
+    let mut j: usize = 0;
+    'slow: while j < count {
+        let (nx, ny) = norm2_fast_scalar_base(x[start + j], y[start + j]);
+        out_x[start + j] = nx;
+        out_y[start + j] = ny;
+        j += 1;
+    }
+}
+
+#[inline(always)]
+fn norm2_fast_block4_at(
+    x: &[f64],
+    y: &[f64],
+    out_x: &mut [f64],
+    out_y: &mut [f64],
+    idx: usize,
+)
+    requires { length x.now ≡ length out_x.old }
+    requires { length y.now ≡ length out_x.old }
+    requires { length out_y.old ≡ length out_x.old }
+    requires { idx + 4 ≤ length out_x.old }
+    ensures len_x { length out_x.new ≡ length out_x.old }
+    ensures len_y { length out_y.new ≡ length out_y.old }
+    ensures inside_x {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 out_x.new (idx + l)
+            ≡ specs.norm_fast_x64 (specs.lane_f64 x.now (idx + l)) (specs.lane_f64 y.now (idx + l))
+    }
+    ensures inside_y {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 out_y.new (idx + l)
+            ≡ specs.norm_fast_y64 (specs.lane_f64 x.now (idx + l)) (specs.lane_f64 y.now (idx + l))
+    }
+    ensures before_x { (k : ℕ) → k < idx → specs.lane_f64 out_x.new k ≡ specs.lane_f64 out_x.old k }
+    ensures before_y { (k : ℕ) → k < idx → specs.lane_f64 out_y.new k ≡ specs.lane_f64 out_y.old k }
+{
+    let vx = load_f64x4(x, idx);
+    let vy = load_f64x4(y, idx);
+    let ax = vx.abs();
+    let ay = vy.abs();
+    let lo = f64x4::splat(f64::from_bits(0x21f0_0000_0000_0000)); // 2^-480
+    let hi = f64x4::splat(f64::from_bits(0x5f30_0000_0000_0000)); // 2^500
+    let le_x = ax.simd_le(hi);
+    let le_y = ay.simd_le(hi);
+    let ge_x = lo.simd_le(ax);
+    let ge_y = lo.simd_le(ay);
+    let hi_ok = le_x & le_y;
+    let lo_ok = ge_x | ge_y;
+    let ok = hi_ok & lo_ok;
+    if ok.all() {
+        let xx = vx * vx;
+        let yy = vy * vy;
+        let ss = xx + yy;
+        let h = ss.sqrt();
+        let rx = vx / h;
+        let ry = vy / h;
+        store_f64x4(out_x, idx, rx);
+        store_f64x4(out_y, idx, ry);
+    } else {
+        norm2_fast_slow_at(x, y, out_x, out_y, idx, 4);
+    }
+}
+
+/// AVX2 `f64x4` normal-range fast-path 2-vector normalization (8-wide unrolled + scalar tail).
+/// Proved 0-ULP lane-for-lane equivalent to `geographiclib_base::norm2_fast_batch_base`.
+pub fn norm2_fast_batch_opt(x: &[f64], y: &[f64], out_x: &mut [f64], out_y: &mut [f64])
+    requires { length x.now ≡ length out_x.old }
+    requires { length y.now ≡ length out_x.old }
+    requires { length out_y.old ≡ length out_x.old }
+    ensures len_x { length out_x.new ≡ length out_x.old }
+    ensures len_y { length out_y.new ≡ length out_y.old }
+    ensures lanes_x {
+        (k : ℕ) → k < length out_x.new →
+            specs.clane_f64 out_x.new k
+            ≡ specs.norm_fast_x64 (specs.lane_f64 x.now k) (specs.lane_f64 y.now k)
+    }
+    ensures lanes_y {
+        (k : ℕ) → k < length out_y.new →
+            specs.clane_f64 out_y.new k
+            ≡ specs.norm_fast_y64 (specs.lane_f64 x.now k) (specs.lane_f64 y.now k)
+    }
+{
+    let n = out_x.len();
+    let mut i: usize = 0;
+    'vec8: while n - i >= 8 {
+        norm2_fast_block4_at(x, y, out_x, out_y, i);
+        norm2_fast_block4_at(x, y, out_x, out_y, i + 4);
+        i += 8;
+    }
+    'tail: while i < n {
+        let (nx, ny) = norm2_fast_scalar_base(x[i], y[i]);
+        out_x[i] = nx;
+        out_y[i] = ny;
+        i += 1;
+    }
+}
+
+#[test]
+fn test_geographiclib_opt_parity()
+    panics_only_if { ⊤ }
+{
+    let x = [
+        3.0_f64, -5.0, 0.6102683302836215, 0.6102683302836215,
+        1.0e200, 1.0e-200, 0.0, f64::INFINITY,
+        f64::NAN, -1.0, 0.0, 7.0,
+    ];
+    let y = [
+        4.0_f64, 12.0, 0.7906090004346522, 0.7906090004346523,
+        2.0e200, 2.0e-200, 0.0, 1.0,
+        1.0, 0.0, -3.0, 24.0,
+    ];
+    let mut hb = [0.0_f64; 12];
+    let mut ho = [0.0_f64; 12];
+    geographiclib_base::hypot_batch_base(&x, &y, &mut hb);
+    hypot_batch_opt(&x, &y, &mut ho);
+
+    let mut bx = [0.0_f64; 12];
+    let mut by = [0.0_f64; 12];
+    let mut ox = [0.0_f64; 12];
+    let mut oy = [0.0_f64; 12];
+    geographiclib_base::norm2_batch_base(&x, &y, &mut bx, &mut by);
+    norm2_batch_opt(&x, &y, &mut ox, &mut oy);
+
+    let mut fbx = [0.0_f64; 12];
+    let mut fby = [0.0_f64; 12];
+    let mut fox = [0.0_f64; 12];
+    let mut foy = [0.0_f64; 12];
+    geographiclib_base::norm2_fast_batch_base(&x, &y, &mut fbx, &mut fby);
+    norm2_fast_batch_opt(&x, &y, &mut fox, &mut foy);
+
+    // Normal lanes (vectorized fast path)
+    assert_eq!(hb[0].to_bits(), ho[0].to_bits());
+    assert_eq!(bx[0].to_bits(), ox[0].to_bits());
+    assert_eq!(by[0].to_bits(), oy[0].to_bits());
+    assert_eq!(fbx[0].to_bits(), fox[0].to_bits());
+    assert_eq!(fby[0].to_bits(), foy[0].to_bits());
+    assert_eq!(bx[2].to_bits(), ox[2].to_bits());
+    assert_eq!(fbx[2].to_bits(), fox[2].to_bits());
+    assert_eq!(fbx[3].to_bits(), fox[3].to_bits());
+    // Overflow / underflow / zero / Inf / NaN lanes (fallback path)
+    assert_eq!(bx[4].to_bits(), ox[4].to_bits());
+    assert_eq!(fbx[4].to_bits(), fox[4].to_bits());
+    assert_eq!(bx[5].to_bits(), ox[5].to_bits());
+    assert_eq!(fbx[5].to_bits(), fox[5].to_bits());
+    assert!(ox[6].is_nan() && fox[6].is_nan());
+    assert!(ox[7].is_nan() && oy[7] == 0.0 && fox[7].is_nan() && foy[7] == 0.0);
+    assert!(ox[8].is_nan() && fox[8].is_nan());
+    // Scalar tail lanes
+    assert_eq!(bx[9].to_bits(), ox[9].to_bits());
+    assert_eq!(fbx[9].to_bits(), fox[9].to_bits());
+    assert_eq!(by[10].to_bits(), oy[10].to_bits());
+    assert_eq!(fby[10].to_bits(), foy[10].to_bits());
+    assert_eq!(bx[11].to_bits(), ox[11].to_bits());
+    assert_eq!(fbx[11].to_bits(), fox[11].to_bits());
+}

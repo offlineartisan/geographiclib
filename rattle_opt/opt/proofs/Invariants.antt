@@ -1,0 +1,87 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.geographiclib_opt.crate.given use
+    norm2_batch_opt-given, norm2_fast_batch_opt-given, norm2_fast_slow_at-given, norm2_slow_at-given
+from Rattle.geographiclib_opt.specs use clane_f64, lane_f64, norm_fast_x64, norm_fast_y64, norm_x64, norm_y64
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub norm2_slow_at {𝓁} : norm2_slow_at-given {𝓁, _}
+norm2_slow_at = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.args.start → lane_f64 now.out_x.old k ≡ lane_f64 now.args.out_x.old k)
+      × ((k : ℕ) → k < now.args.start → lane_f64 now.out_y.old k ≡ lane_f64 now.args.out_y.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f64 now.out_x.old (now.args.start + l)
+          ≡ norm_x64 (lane_f64 now.x.now (now.args.start + l)) (lane_f64 now.y.now (now.args.start + l)))
+      × ((l : ℕ) → l < now.j →
+          clane_f64 now.out_y.old (now.args.start + l)
+          ≡ norm_y64 (lane_f64 now.x.now (now.args.start + l)) (lane_f64 now.y.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub norm2_batch_opt {𝓁} : norm2_batch_opt-given {𝓁, _}
+norm2_batch_opt = record {
+  vec8 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_x.old k ≡ norm_x64 (lane_f64 now.x.now k) (lane_f64 now.y.now k))
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_y.old k ≡ norm_y64 (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  vec8-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_x.old k ≡ norm_x64 (lane_f64 now.x.now k) (lane_f64 now.y.now k))
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_y.old k ≡ norm_y64 (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  tail-measure = λ now. now.n - now.i;
+}
+
+abbrev pub norm2_fast_slow_at {𝓁} : norm2_fast_slow_at-given {𝓁, _}
+norm2_fast_slow_at = record {
+  slow = λ now.
+      (now.j ≤ now.args.count)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.args.start → lane_f64 now.out_x.old k ≡ lane_f64 now.args.out_x.old k)
+      × ((k : ℕ) → k < now.args.start → lane_f64 now.out_y.old k ≡ lane_f64 now.args.out_y.old k)
+      × ((l : ℕ) → l < now.j →
+          clane_f64 now.out_x.old (now.args.start + l)
+          ≡ norm_fast_x64 (lane_f64 now.x.now (now.args.start + l)) (lane_f64 now.y.now (now.args.start + l)))
+      × ((l : ℕ) → l < now.j →
+          clane_f64 now.out_y.old (now.args.start + l)
+          ≡ norm_fast_y64 (lane_f64 now.x.now (now.args.start + l)) (lane_f64 now.y.now (now.args.start + l)));
+  slow-measure = λ now. now.args.count - now.j;
+}
+
+abbrev pub norm2_fast_batch_opt {𝓁} : norm2_fast_batch_opt-given {𝓁, _}
+norm2_fast_batch_opt = record {
+  vec8 = λ now.
+      (now.i ≤ now.n)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_x.old k ≡ norm_fast_x64 (lane_f64 now.x.now k) (lane_f64 now.y.now k))
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_y.old k ≡ norm_fast_y64 (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  vec8-measure = λ now. now.n - now.i;
+  tail = λ now.
+      (now.i ≤ now.n)
+      × (length now.out_x.old ≡ length now.args.out_x.old)
+      × (length now.out_y.old ≡ length now.args.out_y.old)
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_x.old k ≡ norm_fast_x64 (lane_f64 now.x.now k) (lane_f64 now.y.now k))
+      × ((k : ℕ) → k < now.i →
+          clane_f64 now.out_y.old k ≡ norm_fast_y64 (lane_f64 now.x.now k) (lane_f64 now.y.now k));
+  tail-measure = λ now. now.n - now.i;
+}

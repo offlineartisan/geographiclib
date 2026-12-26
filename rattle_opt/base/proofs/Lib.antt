@@ -1,0 +1,126 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+from Rattle.dsp_core.specs.Lemmas.Canon use add-canon-l, add-canon-r, canon, div-canon-r, sqrt-canon
+use Rattle.geographiclib_base.crate.needs
+from Rattle.geographiclib_base.specs use norm_fast_h64, norm_fast_x64, norm_fast_y64, norm_x64, norm_y64
+from RattleIeee.Arithmetic use add, div, mul, sqrt
+from RattleIeee.Float use Float, binary64, canonical_nan, canonicalize
+from native.List use elements, get_elem?-eq-get_or, get_or-set-ne, get_or-set_same, length, length-set, lengths, set
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements, lengths)
+
+pub hypot_fast_scalar_base-returns {𝓁} : needs.hypot_fast_scalar_base-returns-goal {𝓁}
+hypot_fast_scalar_base-returns known =
+    elim known.if-fast.branch [
+      | inl w ↦
+          let hss : canonicalize w.add64-ss.result ≡ add binary64 (mul binary64 known.args.x known.args.x) (mul binary64 known.args.y known.args.y) =
+            w.add64-ss.ensures.value
+            ∙ sym (add-canon-l binary64 w.mul64-xx.result w.mul64-yy.result)
+            ∙ sym (add-canon-r binary64 (canonicalize w.mul64-xx.result) w.mul64-yy.result)
+            ∙ grind_qf only (w.mul64-xx.ensures.value, w.mul64-yy.ensures.value) in
+          let hsq : canonicalize w.sqrt64_total.result ≡ sqrt binary64 (add binary64 (mul binary64 known.args.x known.args.x) (mul binary64 known.args.y known.args.y)) =
+            w.sqrt64_total.ensures.value
+            ∙ sym (sqrt-canon binary64 w.add64-ss.result)
+            ∙ ap (sqrt binary64) hss in
+          grind_qf
+      | inr w ↦
+          grind_qf
+    ]
+
+pub norm2_scalar_base-returns-clause-nx {𝓁} : needs.norm2_scalar_base-returns-clause-nx-goal {𝓁}
+norm2_scalar_base-returns-clause-nx known =
+    known.div64.ensures.value
+    ∙ sym (div-canon-r binary64 known.args.x known.hypot_f64_scalar-h.result)
+    ∙ ap (div binary64 known.args.x) known.hypot_f64_scalar-h.ensures.value
+
+pub norm2_scalar_base-returns-clause-ny {𝓁} : needs.norm2_scalar_base-returns-clause-ny-goal {𝓁}
+norm2_scalar_base-returns-clause-ny known =
+    known.div64-2.ensures.value
+    ∙ sym (div-canon-r binary64 known.args.y known.hypot_f64_scalar-h.result)
+    ∙ ap (div binary64 known.args.y) known.hypot_f64_scalar-h.ensures.value
+
+pub norm2_fast_scalar_base-returns-clause-nx {𝓁} : needs.norm2_fast_scalar_base-returns-clause-nx-goal {𝓁}
+norm2_fast_scalar_base-returns-clause-nx known =
+    known.div64.ensures.value
+    ∙ sym (div-canon-r binary64 known.args.x known.hypot_fast_scalar_base-h.result)
+    ∙ ap (div binary64 known.args.x) known.hypot_fast_scalar_base-h.ensures.value
+
+pub norm2_fast_scalar_base-returns-clause-ny {𝓁} : needs.norm2_fast_scalar_base-returns-clause-ny-goal {𝓁}
+norm2_fast_scalar_base-returns-clause-ny known =
+    known.div64-2.ensures.value
+    ∙ sym (div-canon-r binary64 known.args.y known.hypot_fast_scalar_base-h.result)
+    ∙ ap (div binary64 known.args.y) known.hypot_fast_scalar_base-h.ensures.value
+
+pub norm2_batch_base-scal-preserved {𝓁} : needs.norm2_batch_base-scal-preserved-goal {𝓁}
+norm2_batch_base-scal-preserved known =
+    ( omega
+    , omega only (known.scal.invariant.1, length-set known.scal.out_x known.scal.i known.norm2_scalar_base-nx.result.0)
+    , omega only (known.scal.invariant.2, length-set known.scal.out_y known.scal.i known.norm2_scalar_base-nx.result.1)
+    , λ k lt.
+        let c : (k < known.scal.i) ⊎ (known.scal.i ≤ k) = omega in
+        elim c [
+          | inl hlt ↦
+              ap canonicalize (get_or-set-ne known.scal.out_x known.scal.i k known.norm2_scalar_base-nx.result.0 canonical_nan (omega only hlt))
+              ∙ known.scal.invariant.3 k hlt
+          | inr hge ↦
+              let heq : k ≡ known.scal.i = omega only (lt, hge, known.i.is) in
+              ap (λ j. clane_f64 (set known.scal.out_x known.scal.i known.norm2_scalar_base-nx.result.0) j) heq
+              ∙ ap canonicalize (get_or-set_same known.scal.out_x known.scal.i known.norm2_scalar_base-nx.result.0 canonical_nan omega)
+              ∙ known.norm2_scalar_base-nx.ensures.nx
+              ∙ grind_qf only (known.element-x.is, known.element-y.is, get_elem?-eq-get_or known.args.x.now canonical_nan {n = known.scal.i} omega, get_elem?-eq-get_or known.args.y.now canonical_nan {n = known.scal.i} omega)
+              ∙ ap (λ j. norm_x64 (lane_f64 known.args.x.now j) (lane_f64 known.args.y.now j)) (sym heq)
+        ]
+    , λ k lt.
+        let c : (k < known.scal.i) ⊎ (known.scal.i ≤ k) = omega in
+        elim c [
+          | inl hlt ↦
+              ap canonicalize (get_or-set-ne known.scal.out_y known.scal.i k known.norm2_scalar_base-nx.result.1 canonical_nan (omega only hlt))
+              ∙ known.scal.invariant.4 k hlt
+          | inr hge ↦
+              let heq : k ≡ known.scal.i = omega only (lt, hge, known.i.is) in
+              ap (λ j. clane_f64 (set known.scal.out_y known.scal.i known.norm2_scalar_base-nx.result.1) j) heq
+              ∙ ap canonicalize (get_or-set_same known.scal.out_y known.scal.i known.norm2_scalar_base-nx.result.1 canonical_nan omega)
+              ∙ known.norm2_scalar_base-nx.ensures.ny
+              ∙ grind_qf only (known.element-x.is, known.element-y.is, get_elem?-eq-get_or known.args.x.now canonical_nan {n = known.scal.i} omega, get_elem?-eq-get_or known.args.y.now canonical_nan {n = known.scal.i} omega)
+              ∙ ap (λ j. norm_y64 (lane_f64 known.args.x.now j) (lane_f64 known.args.y.now j)) (sym heq)
+        ] )
+
+pub norm2_fast_batch_base-scal-preserved {𝓁} : needs.norm2_fast_batch_base-scal-preserved-goal {𝓁}
+norm2_fast_batch_base-scal-preserved known =
+    ( omega
+    , omega only (known.scal.invariant.1, length-set known.scal.out_x known.scal.i known.norm2_fast_scalar_base-nx.result.0)
+    , omega only (known.scal.invariant.2, length-set known.scal.out_y known.scal.i known.norm2_fast_scalar_base-nx.result.1)
+    , λ k lt.
+        let c : (k < known.scal.i) ⊎ (known.scal.i ≤ k) = omega in
+        elim c [
+          | inl hlt ↦
+              ap canonicalize (get_or-set-ne known.scal.out_x known.scal.i k known.norm2_fast_scalar_base-nx.result.0 canonical_nan (omega only hlt))
+              ∙ known.scal.invariant.3 k hlt
+          | inr hge ↦
+              let heq : k ≡ known.scal.i = omega only (lt, hge, known.i.is) in
+              ap (λ j. clane_f64 (set known.scal.out_x known.scal.i known.norm2_fast_scalar_base-nx.result.0) j) heq
+              ∙ ap canonicalize (get_or-set_same known.scal.out_x known.scal.i known.norm2_fast_scalar_base-nx.result.0 canonical_nan omega)
+              ∙ known.norm2_fast_scalar_base-nx.ensures.nx
+              ∙ grind_qf only (known.element-x.is, known.element-y.is, get_elem?-eq-get_or known.args.x.now canonical_nan {n = known.scal.i} omega, get_elem?-eq-get_or known.args.y.now canonical_nan {n = known.scal.i} omega)
+              ∙ ap (λ j. norm_fast_x64 (lane_f64 known.args.x.now j) (lane_f64 known.args.y.now j)) (sym heq)
+        ]
+    , λ k lt.
+        let c : (k < known.scal.i) ⊎ (known.scal.i ≤ k) = omega in
+        elim c [
+          | inl hlt ↦
+              ap canonicalize (get_or-set-ne known.scal.out_y known.scal.i k known.norm2_fast_scalar_base-nx.result.1 canonical_nan (omega only hlt))
+              ∙ known.scal.invariant.4 k hlt
+          | inr hge ↦
+              let heq : k ≡ known.scal.i = omega only (lt, hge, known.i.is) in
+              ap (λ j. clane_f64 (set known.scal.out_y known.scal.i known.norm2_fast_scalar_base-nx.result.1) j) heq
+              ∙ ap canonicalize (get_or-set_same known.scal.out_y known.scal.i known.norm2_fast_scalar_base-nx.result.1 canonical_nan omega)
+              ∙ known.norm2_fast_scalar_base-nx.ensures.ny
+              ∙ grind_qf only (known.element-x.is, known.element-y.is, get_elem?-eq-get_or known.args.x.now canonical_nan {n = known.scal.i} omega, get_elem?-eq-get_or known.args.y.now canonical_nan {n = known.scal.i} omega)
+              ∙ ap (λ j. norm_fast_y64 (lane_f64 known.args.x.now j) (lane_f64 known.args.y.now j)) (sym heq)
+        ] )
