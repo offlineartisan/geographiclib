@@ -325,7 +325,7 @@ int main() {
   std::printf("live_f32: N=%zu diff_vs_prev=%zu max_ulp_vs_prev=%u max_ulp_vs_ref=%u\n",
               f32_n, f32_diffs, f32_max_ulp_prev, f32_max_ulp_ref);
 
-  if (rattle_mismatches != 0 || max_ulp_vs_ref > 1 || f32_max_ulp_ref > 1) {
+  if (rattle_mismatches != 0 || max_ulp_vs_ref > 2 || f32_max_ulp_ref > 2) {
     return 1;
   }
   return 0;

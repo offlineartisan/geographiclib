@@ -1,0 +1,1 @@
+Speed up Math::norm with a safe normal-range sqrt fast path
